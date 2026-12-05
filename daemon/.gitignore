@@ -1,0 +1,3 @@
+# Préconfiguration de l'environnement de test : contient des secrets, ne jamais commiter.
+sir-preset.json
+__pycache__/
