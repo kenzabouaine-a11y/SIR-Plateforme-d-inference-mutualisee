@@ -18,6 +18,7 @@ import json
 import os
 import socket
 import urllib.parse
+import zlib
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -27,6 +28,10 @@ DEFAULTS = {
     "litellm_url": "http://localhost:4000",
     "interval": 30,
     "timeout": 10,
+    # Tunnel SSH inverse (actif seulement si ssh_target est défini)
+    "ssh_key": "sir-tunnel-key",        # relatif au dossier du preset
+    "tunnel_ports": "20001-20050",      # doit correspondre à PermitListen sur le PC central
+    "tunnel_host": "host.docker.internal",  # comment LiteLLM (Docker) joint les ports du PC central
 }
 
 # clé du fichier -> variable d'environnement correspondante
@@ -38,6 +43,8 @@ ENV_VARS = {
     "sir_token": "SIR_TOKEN",
     "interval": "SIR_INTERVAL",
     "timeout": "SIR_TIMEOUT",
+    "ssh_target": "SIR_SSH_TARGET",     # ex. sir@192.168.1.10 ou sir@hote:2222
+    "machine": "SIR_MACHINE",
 }
 
 SECRETS = ("api_key", "sir_token")
@@ -53,6 +60,11 @@ class Config:
     sir_token: str | None = field(default=None, repr=False)  # header X-SIR-Token (passerelle) ; jamais loguée
     interval: float = DEFAULTS["interval"]
     timeout: float = DEFAULTS["timeout"]
+    ssh_target: str | None = None   # défini -> le démon ouvre lui-même un tunnel SSH vers le PC central
+    ssh_key: str | None = None
+    tunnel_ports: str = DEFAULTS["tunnel_ports"]
+    tunnel_host: str = DEFAULTS["tunnel_host"]
+    machine: str | None = None      # nom de la machine, inscrit dans model_info (mode tunnel)
 
 
 def config_path() -> Path:
@@ -118,16 +130,47 @@ def suggest_advertised_url(litellm_url: str, ollama_url: str) -> str:
     return f"http://{local_ip_towards(host)}:{port}"
 
 
+def port_range(spec: str) -> list[int]:
+    """'20001-20050' -> [20001, ..., 20050]"""
+    first, _, last = str(spec).partition("-")
+    return list(range(int(first), int(last or first) + 1))
+
+
+def preferred_port(machine: str, ports: list[int]) -> int:
+    """Port stable pour une machine (crc32 : identique à chaque démarrage, sur tout OS)."""
+    return ports[zlib.crc32(machine.encode()) % len(ports)]
+
+
+def tunnel_url(host: str, port: int) -> str:
+    return f"http://{host}:{port}"
+
+
 def load_config() -> Config:
     v = resolve_values()
     ollama_url = str(v["ollama_url"]).rstrip("/")
     litellm_url = str(v["litellm_url"]).rstrip("/")
+    ssh_target = v.get("ssh_target") or None
+    machine = str(v.get("machine") or socket.gethostname()).lower() if ssh_target else None
+    key = Path(str(v["ssh_key"]))
+    if not key.is_absolute():
+        key = preset_path().parent / key
+    if v.get("advertised_url"):
+        advertised = str(v["advertised_url"])
+    elif ssh_target:  # adresse définitive fixée par le tunnel (le port peut changer en cas de conflit)
+        advertised = tunnel_url(v["tunnel_host"], preferred_port(machine, port_range(v["tunnel_ports"])))
+    else:
+        advertised = suggest_advertised_url(litellm_url, ollama_url)
     return Config(
         ollama_url=ollama_url,
-        advertised_url=str(v.get("advertised_url") or suggest_advertised_url(litellm_url, ollama_url)).rstrip("/"),
+        advertised_url=advertised.rstrip("/"),
         litellm_url=litellm_url,
         api_key=v.get("api_key") or None,
         sir_token=v.get("sir_token") or None,
         interval=float(v["interval"]),
         timeout=float(v["timeout"]),
+        ssh_target=ssh_target,
+        ssh_key=str(key),
+        tunnel_ports=str(v["tunnel_ports"]),
+        tunnel_host=str(v["tunnel_host"]),
+        machine=machine,
     )

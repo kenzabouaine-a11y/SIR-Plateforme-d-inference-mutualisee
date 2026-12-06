@@ -1,3 +1,6 @@
 # Préconfiguration de l'environnement de test : contient des secrets, ne jamais commiter.
 sir-preset.json
 __pycache__/
+sir-tunnel-key
+sir-tunnel-key.pub
+sir-preset-local.json
