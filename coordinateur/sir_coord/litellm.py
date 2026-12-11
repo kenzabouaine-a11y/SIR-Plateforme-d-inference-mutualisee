@@ -5,9 +5,13 @@ Repris (copié, pas importé) de daemon/sir_daemon/sync.py et api.py :
 - marqueurs model_info.managed_by / sir_machine ;
 - suppression tolérante : un modèle déjà absent n'est pas une erreur.
 
-Différence avec le daemon : managed_by vaut "sir-coordinateur", pour que le coordinateur
-ne touche jamais aux entrées créées par l'ancien daemon (ni l'inverse), ni aux modèles
-ajoutés à la main. La Master Key ne sert qu'ici, vers LiteLLM en localhost.
+Différences avec le daemon :
+- managed_by vaut "sir-coordinateur", pour que le coordinateur ne touche jamais aux entrées
+  créées par l'ancien daemon (ni l'inverse), ni aux modèles ajoutés à la main ;
+- l'id inclut le machine_id : deux machines qui utilisent l'une après l'autre le même port
+  de tunnel pour le même modèle ont des ids différents. Un retrait tardif de l'ancienne
+  (perte, nouveau join) ne peut donc jamais supprimer l'entrée de la nouvelle.
+La Master Key ne sert qu'ici, vers LiteLLM en localhost.
 """
 
 from __future__ import annotations
@@ -24,16 +28,17 @@ def norm(url: str | None) -> str:
     return (url or "").rstrip("/").lower()
 
 
-def model_id(api_base: str, name: str) -> str:
-    """Même adresse + même modèle -> toujours le même id."""
-    return str(uuid.uuid5(NAMESPACE, f"{norm(api_base)}|{name}"))
+def model_id(machine: str, api_base: str, name: str) -> str:
+    """Même machine + même adresse + même modèle -> toujours le même id (ready idempotent)."""
+    return str(uuid.uuid5(NAMESPACE, f"{machine}|{norm(api_base)}|{name}"))
 
 
 def build_entry(name: str, api_base: str, machine: str) -> dict:
     return {
         "model_name": name,  # nom exact : identique sur toutes les machines -> mutualisation par LiteLLM
         "litellm_params": {"model": f"ollama/{name}", "api_base": api_base},
-        "model_info": {"id": model_id(api_base, name), "managed_by": MANAGED_BY, "sir_machine": machine},
+        "model_info": {"id": model_id(machine, api_base, name), "managed_by": MANAGED_BY,
+                       "sir_machine": machine},
     }
 
 
