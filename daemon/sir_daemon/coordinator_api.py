@@ -38,7 +38,7 @@ class CoordinatorClient:
         return call("POST", f"{self.base_url}/v1/join", payload, enrollment_token, self.timeout)
 
     def ready(self, token: str, model: str, port: int) -> dict:
-        return call("POST", f"{self.base_url}/v1/ready", {"model": model, "tunnel_port": port}, token, 35)
+        return call("POST", f"{self.base_url}/v1/ready", {"model": model, "tunnel_port": port}, token, 60)
 
     def heartbeat(self, token: str, status: str | None = None, model: str | None = None) -> dict:
         return call("POST", f"{self.base_url}/v1/heartbeat", {"status": status, "model": model}, token,

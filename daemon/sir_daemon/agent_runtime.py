@@ -1,10 +1,13 @@
 """Cycle de vie principal de l'agent SIR."""
 from __future__ import annotations
 
+import json
 import logging
 import shutil
 import subprocess
 import time
+import urllib.error
+import urllib.request
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -19,8 +22,24 @@ class RejoinRequired(Exception):
     pass
 
 
+def _modele_present(cfg: AgentConfig, model: str) -> bool:
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    request = urllib.request.Request(f"{cfg.ollama_url}/api/tags")
+    try:
+        with opener.open(request, timeout=5) as response:
+            data = json.loads(response.read())
+    except (urllib.error.URLError, TimeoutError, OSError, json.JSONDecodeError) as exc:
+        raise RuntimeError(f"impossible de vérifier les modèles Ollama locaux : {exc}") from exc
+    names = {item.get("model") or item.get("name") for item in data.get("models", [])
+             if isinstance(item, dict)}
+    return model in names
+
+
 def _ollama_pull(cfg: AgentConfig, client: CoordinatorClient, token: str, model: str,
                  timeout: int, interval: int, disk_free_mb: int | None = None) -> tuple[int, str | None]:
+    if _modele_present(cfg, model):
+        log.info("Modèle %s déjà présent dans Ollama : téléchargement ignoré", model)
+        return interval, None
     parsed = urlparse(cfg.ollama_url)
     if parsed.hostname not in ("localhost", "127.0.0.1", "::1"):
         raise RuntimeError("ollama pull automatique nécessite un Ollama local")
