@@ -7,6 +7,7 @@ from unittest import mock
 
 from sir_daemon.agent_config import load_agent_config
 from sir_daemon.coordinator_api import CoordinatorClient, CoordinatorError
+from sir_daemon.agent_runtime import _modele_present
 from sir_daemon.tunnel import Tunnel, split_target
 
 
@@ -23,6 +24,25 @@ class ConfigTest(unittest.TestCase):
             self.assertEqual(one.coordinator_local_port, 18000)
             self.assertEqual(json.loads(identity.read_text())["hardware_id"], one.hardware_id)
             self.assertEqual(one.ssh_target, "sir@example.org:2222")
+
+
+class OllamaModelTest(unittest.TestCase):
+    def test_existing_model_is_detected_without_pull(self):
+        from sir_daemon.agent_config import AgentConfig
+        cfg = AgentConfig("http://127.0.0.1:8000", 18000, "enroll", "sir@host", "/tmp/key",
+                          "http://127.0.0.1:11434", 300, 30, 15, "id", "host", Path("agent.json"))
+        class Response:
+            def __enter__(self):
+                return self
+            def __exit__(self, *args):
+                return False
+            def read(self):
+                return b'{"models":[{"name":"llama3.2:1b","model":"llama3.2:1b"}]}'
+        with mock.patch("sir_daemon.agent_runtime.urllib.request.build_opener") as build:
+            build.return_value.open.return_value = Response()
+            self.assertTrue(_modele_present(cfg, "llama3.2:1b"))
+            self.assertFalse(_modele_present(cfg, "qwen2.5:3b"))
+        build.return_value.open.assert_called()
 
 
 class ApiTest(unittest.TestCase):
