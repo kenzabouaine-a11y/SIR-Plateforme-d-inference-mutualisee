@@ -1,0 +1,21 @@
+# Catalogue des modèles autorisés sur la plateforme. Tailles en Mo (entiers).
+# Valeurs d'EXEMPLE : à ajuster avec nos mesures (tokens/s, TTFT selon le nombre d'utilisateurs).
+#   vram_min_mb             VRAM minimale pour servir le modèle
+#   ram_min_mb              RAM minimale de la machine
+#   etudiants_par_instance  étudiants servis correctement par une instance de ce modèle
+
+modeles:
+  qwen2.5-coder:7b:
+    vram_min_mb: 8192
+    ram_min_mb: 16384
+    etudiants_par_instance: 4
+
+  qwen2.5:3b:
+    vram_min_mb: 4096
+    ram_min_mb: 8192
+    etudiants_par_instance: 8
+
+  llama3.2:1b:
+    vram_min_mb: 2048
+    ram_min_mb: 4096
+    etudiants_par_instance: 12

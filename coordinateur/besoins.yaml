@@ -1,0 +1,23 @@
+# Besoins de la plateforme. Les modèles doivent figurer dans catalogue.yaml.
+# Instances nécessaires pour un modèle = arrondi_sup(étudiants / etudiants_par_instance),
+# les étudiants de tous les besoins actifs d'un même modèle étant additionnés.
+# Un créneau est actif de (debut - 10 min) à fin. Dates ISO 8601 avec fuseau obligatoire.
+
+# Besoin permanent : toujours actif.
+permanent:
+  - modele: qwen2.5:3b
+    etudiants: 8
+
+# Créneaux de TP (EXEMPLES).
+creneaux:
+  - nom: TP agentique 3TC groupe A
+    modele: qwen2.5-coder:7b
+    etudiants: 24
+    debut: "2027-01-12T08:00:00+01:00"
+    fin: "2027-01-12T12:00:00+01:00"
+
+  - nom: TP agentique 3TC groupe B
+    modele: qwen2.5:3b
+    etudiants: 20
+    debut: "2027-01-14T14:00:00+01:00"
+    fin: "2027-01-14T18:00:00+01:00"

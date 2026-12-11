@@ -1,0 +1,4 @@
+# Secrets (Master Key, jeton d'enrôlement, URL PostgreSQL) : jamais dans Git.
+.env
+.venv/
+__pycache__/
