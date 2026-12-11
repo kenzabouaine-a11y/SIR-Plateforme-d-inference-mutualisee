@@ -4,9 +4,11 @@
 # Un créneau est actif de (debut - 10 min) à fin. Dates ISO 8601 avec fuseau obligatoire.
 
 # Besoin permanent : toujours actif.
+# Tests en local : qwen2.5:0.5b, 4 étudiants / 4 par instance = 1 instance.
+# (En production : par exemple qwen2.5:3b, 8 étudiants.)
 permanent:
-  - modele: qwen2.5:3b
-    etudiants: 8
+  - modele: qwen2.5:0.5b
+    etudiants: 4
 
 # Créneaux de TP (EXEMPLES).
 creneaux:

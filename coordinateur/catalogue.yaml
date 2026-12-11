@@ -19,3 +19,9 @@ modeles:
     vram_min_mb: 2048
     ram_min_mb: 4096
     etudiants_par_instance: 12
+
+  # Petit modèle pour les tests en local : tourne sans GPU (sur CPU).
+  qwen2.5:0.5b:
+    vram_min_mb: 0
+    ram_min_mb: 2048
+    etudiants_par_instance: 4
