@@ -1,0 +1,74 @@
+import json
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from sir_daemon.agent_config import load_agent_config
+from sir_daemon.coordinator_api import CoordinatorClient, CoordinatorError
+from sir_daemon.tunnel import Tunnel, split_target
+
+
+class ConfigTest(unittest.TestCase):
+    def test_env_file_required_and_identity_is_stable(self):
+        with tempfile.TemporaryDirectory() as d:
+            env = Path(d) / ".env"
+            identity = Path(d) / "agent.json"
+            env.write_text("SIR_COORDINATOR_URL=http://127.0.0.1:18000\n"
+                           "SIR_ENROLL_TOKEN=secret\nSIR_SSH_TARGET=sir@example.org:2222\n", encoding="utf-8")
+            with mock.patch.dict(os.environ, {"SIR_AGENT_ENV": str(env), "SIR_AGENT_CONFIG": str(identity)}, clear=True):
+                one, two = load_agent_config(), load_agent_config()
+            self.assertEqual(one.hardware_id, two.hardware_id)
+            self.assertEqual(one.coordinator_local_port, 18000)
+            self.assertEqual(json.loads(identity.read_text())["hardware_id"], one.hardware_id)
+            self.assertEqual(one.ssh_target, "sir@example.org:2222")
+
+
+class ApiTest(unittest.TestCase):
+    def test_paths_and_bearer_headers(self):
+        seen = []
+        def fake(method, url, body=None, token=None, timeout=10):
+            seen.append((method, url, body, token))
+            return {"decision": "standby"}
+        with mock.patch("sir_daemon.coordinator_api.call", fake):
+            client = CoordinatorClient("http://127.0.0.1:18000")
+            client.join("enroll", {"hardware_id": "id"})
+            client.ready("machine", "model:1", 20001)
+            client.heartbeat("machine", status="loading", model="model:1")
+            client.leave("machine")
+        self.assertEqual([x[1].split("/")[-1] for x in seen], ["join", "ready", "heartbeat", "leave"])
+        self.assertEqual([x[3] for x in seen], ["enroll", "machine", "machine", "machine"])
+
+    def test_http_status_preserved(self):
+        error = CoordinatorError("unauthorized", 401)
+        self.assertEqual(error.status, 401)
+
+
+class TunnelTest(unittest.TestCase):
+    def test_command_uses_coordinator_local_forward_and_assigned_reverse_port(self):
+        from sir_daemon.agent_config import AgentConfig
+        from sir_daemon.tunnel import ssh_command
+        cfg = AgentConfig("http://127.0.0.1:8000", 18000, "enroll", "sir@host:2222", "/tmp/key",
+                          "http://127.0.0.1:11434", 300, 30, 15, "id", "host", Path("agent.json"))
+        self.assertEqual(split_target(cfg.ssh_target), ("sir@host", "2222"))
+        command = ssh_command(cfg, Path(cfg.ssh_key), 20042)
+        self.assertIn("18000:127.0.0.1:8000", command)
+        self.assertIn("20042:127.0.0.1:11434", command)
+        tunnel = Tunnel(cfg)
+        with mock.patch("sir_daemon.tunnel.subprocess.Popen") as popen, \
+             mock.patch("sir_daemon.tunnel.socket.create_connection") as connect, \
+             mock.patch("sir_daemon.tunnel.time.sleep"):
+            proc = mock.Mock()
+            proc.poll.return_value = None
+            popen.return_value = proc
+            tunnel.ensure(20042)
+        command = popen.call_args.args[0]
+        self.assertIn("18000:127.0.0.1:8000", command)
+        self.assertIn("20042:127.0.0.1:11434", command)
+        self.assertEqual(command[command.index("-p") + 1], "2222")
+        tunnel.stop()
+
+
+if __name__ == "__main__":
+    unittest.main()

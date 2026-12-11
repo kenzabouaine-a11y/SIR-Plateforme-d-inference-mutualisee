@@ -4,3 +4,4 @@ __pycache__/
 sir-tunnel-key
 sir-tunnel-key.pub
 sir-preset-local.json
+.env
