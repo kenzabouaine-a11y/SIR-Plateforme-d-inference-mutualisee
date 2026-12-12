@@ -10,6 +10,7 @@ from pydantic import ValidationError
 
 from .config import Settings
 from .main import creer_app
+from .registre import RegistreIndisponible
 from .service import Coordinateur
 
 
@@ -26,6 +27,9 @@ def main() -> int:
         coord = Coordinateur.depuis_settings(settings)
     except (OSError, ValueError) as exc:  # ValidationError de pydantic est une ValueError
         print(f"Catalogue ou besoins invalides : {exc}", file=sys.stderr)
+        return 2
+    except RegistreIndisponible as exc:
+        print(f"Base du registre inaccessible (SIR_COORD_DATABASE_URL) : {exc}", file=sys.stderr)
         return 2
     uvicorn.run(creer_app(coord), host=settings.host, port=settings.port)
     return 0

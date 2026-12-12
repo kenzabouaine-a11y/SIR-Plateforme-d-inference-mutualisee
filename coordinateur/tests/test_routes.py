@@ -5,6 +5,7 @@ Rejoue automatiquement les scénarios testés à la main avec faux_agent.py.
 """
 
 import copy
+import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
 
@@ -29,6 +30,14 @@ BESOINS = Besoins.model_validate({
                   "debut": "2027-01-12T10:00:00+00:00", "fin": "2027-01-12T12:00:00+00:00"}],
 })
 DEBUT = datetime(2027, 1, 12, 8, 0, tzinfo=timezone.utc)
+
+
+def reglages(test):
+    """Configuration de test : base SQLite temporaire, jamais la vraie base ni le vrai .env."""
+    dossier = tempfile.TemporaryDirectory()
+    test.addCleanup(dossier.cleanup)
+    return Settings(master_key="sk-test", enroll_token=ENROL, database_url=f"sqlite:///{dossier.name}/test.db",
+                    _env_file=None)
 
 
 class FauxLiteLLM:
@@ -90,7 +99,7 @@ class RoutesTest(unittest.TestCase):
             self.sondes.append((port, modele))
             return (True, "ok") if self.sonde_ok else (False, f"Ollama injoignable par le tunnel (port {port})")
 
-        settings = Settings(master_key="sk-test", enroll_token=ENROL, _env_file=None)
+        settings = reglages(self)
         self.coord = Coordinateur(settings, CATALOGUE, BESOINS, self.litellm, sonde=sonde, horloge=self.horloge)
         self.client = TestClient(creer_app(self.coord, surveillance=False))
         self.client.__enter__()  # lance le lifespan (réconciliation au démarrage)
@@ -316,7 +325,7 @@ class ReconciliationTest(unittest.TestCase):
             "daemon": {"model_name": PETIT, "litellm_params": {},
                        "model_info": {"id": "daemon", "managed_by": "sir-daemon"}},
         }
-        settings = Settings(master_key="sk-test", enroll_token=ENROL, _env_file=None)
+        settings = reglages(self)
         coord = Coordinateur(settings, CATALOGUE, BESOINS, litellm, sonde=lambda *a: (True, "ok"))
         with TestClient(creer_app(coord, surveillance=False)):
             pass
@@ -325,7 +334,7 @@ class ReconciliationTest(unittest.TestCase):
     def test_litellm_en_panne_au_demarrage_ne_bloque_pas(self):
         litellm = FauxLiteLLM()
         litellm.en_panne = True
-        settings = Settings(master_key="sk-test", enroll_token=ENROL, _env_file=None)
+        settings = reglages(self)
         coord = Coordinateur(settings, CATALOGUE, BESOINS, litellm, sonde=lambda *a: (True, "ok"))
         with TestClient(creer_app(coord, surveillance=False)) as client:
             self.assertEqual(client.get("/v2/rien").status_code, 404)  # l'application répond

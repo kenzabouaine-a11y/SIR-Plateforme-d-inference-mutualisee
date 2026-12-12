@@ -47,7 +47,7 @@ class Coordinateur:
         self.litellm = litellm
         self.sonde = sonde
         self.horloge = horloge
-        self.registre = Registre(settings.ports())
+        self.registre = Registre(settings.ports(), settings.database_url.get_secret_value(), horloge)
         self._inscriptions_en_cours: set[str] = set()  # ids LiteLLM en cours de création (/v1/ready)
 
     @classmethod
@@ -226,7 +226,7 @@ class Coordinateur:
     def reconcilier_litellm(self) -> int:
         """Retire de LiteLLM les entrées du coordinateur qui ne correspondent à aucune machine active.
 
-        Au démarrage (registre vide), retire tout ce qu'un coordinateur précédent avait inscrit.
+        Au démarrage, garde les entrées des machines actives retrouvées dans la base.
         Ne touche jamais aux modèles manuels ni à ceux de l'ancien daemon. Si LiteLLM ne répond
         pas, ne fait rien.
         """

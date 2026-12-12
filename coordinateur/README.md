@@ -21,9 +21,13 @@ Ce qu'il fait :
 - **Réserve** : une machine en réserve reçoit `activate` dès qu'il manque une instance (créneau qui commence, machine perdue). Une machine en trop reçoit `release`.
 - **Accès à LiteLLM** : c'est le **seul** composant à appeler l'API admin de LiteLLM. La Master Key ne quitte jamais le serveur. Les agents ne parlent jamais à LiteLLM.
 
-> **MVP** : le registre est **en mémoire**. Au redémarrage, le coordinateur retire de LiteLLM
-> toutes les entrées qu'il avait créées, et les agents refont `/v1/join` en recevant un 401.
-> La base PostgreSQL `sir_coord` viendra ensuite : seul `sir_coord/registre.py` changera.
+Le registre est conservé dans PostgreSQL (base `sir_coord`, table `machines`, créée au démarrage) :
+
+- **Redémarrage du coordinateur** : les machines sont retrouvées avec leur jeton, leur port et leur état. Les machines actives restent dans LiteLLM, sans refaire `join`. Leur délai de 3 signes de vie repart de zéro.
+- **Jetons** : seule leur empreinte SHA-256 est enregistrée.
+- **PostgreSQL injoignable au démarrage** : le coordinateur refuse de démarrer.
+- **PostgreSQL en panne ensuite** : le coordinateur continue en mémoire et rattrape le retard dès que la base répond.
+- **Limite** : un seul coordinateur à la fois sur une même base.
 
 ## Installation
 
@@ -33,6 +37,15 @@ Python 3.11 ou plus récent, sur le serveur central (WSL ou Linux) :
 cd coordinateur
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
+```
+
+## Base de données
+
+À faire une seule fois, sur le PostgreSQL du serveur (`createuser` demande le mot de passe à choisir) :
+
+```bash
+sudo -u postgres createuser --pwprompt sir_coord
+sudo -u postgres createdb --owner=sir_coord sir_coord
 ```
 
 ## Configuration : le `.env`
@@ -48,6 +61,7 @@ Puis remplace les valeurs `a-remplacer`. Le coordinateur refuse de démarrer tan
 |---|---|
 | `SIR_COORD_MASTER_KEY` | Master Key de LiteLLM (la même que `LITELLM_MASTER_KEY`) |
 | `SIR_COORD_ENROLL_TOKEN` | Jeton d'enrôlement présent sur les clés USB, accepté uniquement par `/v1/join` |
+| `SIR_COORD_DATABASE_URL` | `postgresql://sir_coord:<mot de passe>@127.0.0.1:5432/sir_coord` |
 | `SIR_COORD_LITELLM_URL` | `http://127.0.0.1:4000` |
 | `SIR_COORD_TUNNEL_HOST` | Adresse par laquelle **LiteLLM** joint les ports du tunnel : `127.0.0.1` si LiteLLM tourne directement, `host.docker.internal` s'il tourne dans Docker |
 | `SIR_COORD_TUNNEL_PORTS` | `20001-20050`, à garder identique au `PermitListen` de sshd |
@@ -59,7 +73,7 @@ Règles :
 
 ## Lancement, à côté de LiteLLM
 
-LiteLLM doit tourner sur `127.0.0.1:4000`.
+LiteLLM doit tourner sur `127.0.0.1:4000` et PostgreSQL sur `127.0.0.1:5432`.
 
 ```bash
 cd coordinateur
@@ -114,8 +128,8 @@ Pour voir ce que contient LiteLLM :
 .venv/bin/python -m unittest discover -s tests -v
 ```
 
-LiteLLM, Ollama et l'horloge sont simulés : les tests ne font aucun appel réseau et durent moins d'une seconde.
-Ils couvrent la décision, les besoins, les ids LiteLLM, et les 4 routes : accepted, refused, standby, ready registered et test_failed, activate, release, leave, machine perdue, 401 et format d'erreur.
+LiteLLM, Ollama et l'horloge sont simulés, et le registre utilise une base SQLite temporaire : les tests ne font aucun appel réseau et ne touchent jamais à la vraie base.
+Ils couvrent la décision, les besoins, les ids LiteLLM, et les 4 routes : accepted, refused, standby, ready registered et test_failed, activate, release, leave, machine perdue, 401 et format d'erreur. `test_registre.py` couvre le redémarrage du coordinateur et la panne de la base.
 
 ## Contrat d'API (v1) : ce que fait ce coordinateur
 
@@ -148,7 +162,7 @@ Précisions à valider avec l'équipe agent :
 | `sir_coord/service.py` | Logique des routes, détection des machines perdues, réconciliation avec LiteLLM |
 | `sir_coord/decision.py` | Décision `accepted` / `standby` / `refused` (fonction pure) |
 | `sir_coord/besoins.py` | Lecture du catalogue et des besoins, calcul des instances nécessaires |
-| `sir_coord/registre.py` | Registre des machines (en mémoire) |
+| `sir_coord/registre.py` | Registre des machines (PostgreSQL, avec copie de travail en mémoire) |
 | `sir_coord/litellm.py` | `/model/new`, `/model/delete`, `/model/info`, repris du daemon. L'id d'une entrée dépend de la machine, de l'adresse et du modèle |
 | `sir_coord/sonde.py` | Test d'Ollama par le tunnel |
 | `sir_coord/config.py` | Lecture du `.env` |

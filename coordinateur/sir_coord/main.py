@@ -52,7 +52,7 @@ def creer_app(coord: Coordinateur | None = None, surveillance: bool = True) -> F
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        coord.reconcilier_litellm()  # registre vide : retire les entrées d'un lancement précédent
+        coord.reconcilier_litellm()  # retire les entrées sans machine active dans le registre
         stop = threading.Event()
         fil = threading.Thread(target=_surveiller, args=(coord, stop), name="surveillance", daemon=True)
         if surveillance:

@@ -21,6 +21,7 @@ class Settings(BaseSettings):
 
     master_key: SecretStr
     enroll_token: SecretStr
+    database_url: SecretStr               # contient le mot de passe PostgreSQL
 
     litellm_url: str = "http://127.0.0.1:4000"
     litellm_timeout_s: float = 10
@@ -40,13 +41,24 @@ class Settings(BaseSettings):
     host: str = "127.0.0.1"
     port: int = 8000
 
-    @field_validator("master_key", "enroll_token")
+    @field_validator("master_key", "enroll_token", "database_url")
     @classmethod
     def _pas_de_valeur_exemple(cls, value: SecretStr) -> SecretStr:
         secret = value.get_secret_value()
         if not secret or PLACEHOLDER in secret:
             raise ValueError("valeur d'exemple de .env.example : à remplacer dans coordinateur/.env")
         return value
+
+    @field_validator("database_url")
+    @classmethod
+    def _pilote_psycopg(cls, value: SecretStr) -> SecretStr:
+        """postgresql://... -> postgresql+psycopg://... (psycopg 3). SQLite accepté pour les tests."""
+        schema, _, reste = value.get_secret_value().partition("://")
+        if schema in ("postgresql", "postgres"):
+            schema = "postgresql+psycopg"
+        if schema not in ("postgresql+psycopg", "sqlite"):
+            raise ValueError("attendu : postgresql://utilisateur:mot_de_passe@hote:port/base")
+        return SecretStr(f"{schema}://{reste}")
 
     @field_validator("litellm_url")
     @classmethod
