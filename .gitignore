@@ -1,2 +1,5 @@
 opencode.json
 recap.md
+
+# Archives de nœuds : contiennent une clé privée et le jeton.
+noeud-*.tar.gz
