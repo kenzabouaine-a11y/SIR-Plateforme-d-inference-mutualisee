@@ -1,5 +1,7 @@
 import json
 import os
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -7,7 +9,7 @@ from unittest import mock
 
 from sir_daemon.agent_config import load_agent_config
 from sir_daemon.coordinator_api import CoordinatorClient, CoordinatorError
-from sir_daemon.agent_runtime import _modele_present
+from sir_daemon.agent_runtime import _modele_present, _ollama_pull
 from sir_daemon.tunnel import Tunnel, split_target
 
 
@@ -43,6 +45,36 @@ class OllamaModelTest(unittest.TestCase):
             self.assertTrue(_modele_present(cfg, "llama3.2:1b"))
             self.assertFalse(_modele_present(cfg, "qwen2.5:3b"))
         build.return_value.open.assert_called()
+
+    def test_pull_does_not_deadlock_when_stderr_is_large(self):
+        from sir_daemon.agent_config import AgentConfig
+
+        with tempfile.TemporaryDirectory() as d:
+            fake_ollama = Path(d) / "ollama"
+            fake_ollama.write_text(
+                f"#!{sys.executable}\nimport sys\nsys.stderr.write('x' * 1_000_000)\nsys.stderr.flush()\n",
+                encoding="utf-8",
+            )
+            fake_ollama.chmod(0o755)
+            env = {**os.environ, "PATH": f"{d}{os.pathsep}{os.environ['PATH']}"}
+            result = subprocess.run(
+                [sys.executable, "-c", (
+                    "from pathlib import Path; "
+                    "from sir_daemon.agent_config import AgentConfig; "
+                    "import sir_daemon.agent_runtime as runtime; "
+                    "runtime._modele_present = lambda cfg, model: False; "
+                    "cfg = AgentConfig('http://127.0.0.1:8000', 18000, 'enroll', 'sir@host', '/tmp/key', "
+                    "'http://127.0.0.1:11434', 300, 30, 15, 'id', 'host', Path('agent.json')); "
+                    "print(runtime._ollama_pull(cfg, object(), 'token', 'qwen2.5:0.5b', 5, 15))"
+                )],
+                cwd=Path(__file__).resolve().parents[1],
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=3,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("(15, None)", result.stdout)
 
 
 class ApiTest(unittest.TestCase):

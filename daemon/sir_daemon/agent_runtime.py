@@ -3,8 +3,10 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import shutil
 import subprocess
+import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -50,48 +52,52 @@ def _ollama_pull(cfg: AgentConfig, client: CoordinatorClient, token: str, model:
                 log.warning("Espace disque faible dans le stockage Ollama local")
         except OSError:
             pass
+    env = {**os.environ, "OLLAMA_HOST": cfg.ollama_url}
     try:
-        import os
-        env = {**os.environ, "OLLAMA_HOST": cfg.ollama_url}
-        proc = subprocess.Popen(["ollama", "pull", model], stdout=subprocess.DEVNULL,
-                                stderr=subprocess.PIPE, text=True, env=env)
+        with tempfile.TemporaryFile(mode="w+") as err:
+            try:
+                proc = subprocess.Popen(["ollama", "pull", model], stdout=subprocess.DEVNULL,
+                                        stderr=err, text=True, env=env)
+            except FileNotFoundError as exc:
+                raise RuntimeError("commande ollama introuvable dans PATH") from exc
+            deadline = time.monotonic() + timeout
+            next_heartbeat = time.monotonic() + max(1, interval)
+            while proc.poll() is None:
+                now = time.monotonic()
+                if now >= deadline:
+                    proc.kill()
+                    proc.wait()
+                    raise TimeoutError(f"ollama pull {model} a dépassé {timeout} secondes")
+                if now >= next_heartbeat:
+                    try:
+                        heartbeat = client.heartbeat(token, status="loading", model=model)
+                    except CoordinatorError as exc:
+                        proc.terminate()
+                        try:
+                            proc.wait(timeout=5)
+                        except subprocess.TimeoutExpired:
+                            proc.kill()
+                        if exc.status in (401, 404):
+                            raise RejoinRequired from exc
+                        raise
+                    action = heartbeat.get("action", "none")
+                    if action in ("release", "shutdown"):
+                        proc.terminate()
+                        try:
+                            proc.wait(timeout=5)
+                        except subprocess.TimeoutExpired:
+                            proc.kill()
+                        return int(heartbeat.get("heartbeat_interval_s", interval)), action
+                    interval = int(heartbeat.get("heartbeat_interval_s", interval))
+                    next_heartbeat = now + max(1, interval)
+                time.sleep(min(0.5, max(0.05, deadline - time.monotonic())))
+            if proc.returncode:
+                err.seek(0)
+                details = err.read().strip()[-300:]
+                raise RuntimeError(f"ollama pull a échoué: {details}")
+            return interval, None
     except FileNotFoundError as exc:
         raise RuntimeError("commande ollama introuvable dans PATH") from exc
-    deadline = time.monotonic() + timeout
-    next_heartbeat = time.monotonic() + max(1, interval)
-    while proc.poll() is None:
-        now = time.monotonic()
-        if now >= deadline:
-            proc.kill()
-            proc.wait()
-            raise TimeoutError(f"ollama pull {model} a dépassé {timeout} secondes")
-        if now >= next_heartbeat:
-            try:
-                heartbeat = client.heartbeat(token, status="loading", model=model)
-            except CoordinatorError as exc:
-                proc.terminate()
-                try:
-                    proc.wait(timeout=5)
-                except subprocess.TimeoutExpired:
-                    proc.kill()
-                if exc.status in (401, 404):
-                    raise RejoinRequired from exc
-                raise
-            action = heartbeat.get("action", "none")
-            if action in ("release", "shutdown"):
-                proc.terminate()
-                try:
-                    proc.wait(timeout=5)
-                except subprocess.TimeoutExpired:
-                    proc.kill()
-                return int(heartbeat.get("heartbeat_interval_s", interval)), action
-            interval = int(heartbeat.get("heartbeat_interval_s", interval))
-            next_heartbeat = now + max(1, interval)
-        time.sleep(min(0.5, max(0.05, deadline - time.monotonic())))
-    if proc.returncode:
-        details = (proc.stderr.read() if proc.stderr else "").strip()[-300:]
-        raise RuntimeError(f"ollama pull a échoué: {details}")
-    return interval, None
 
 
 def _action(client: CoordinatorClient, tunnel: Tunnel, cfg: AgentConfig, token: str,

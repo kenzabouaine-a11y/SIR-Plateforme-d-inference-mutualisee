@@ -3,3 +3,7 @@ recap.md
 
 # Archives de nœuds : contiennent une clé privée et le jeton.
 noeud-*.tar.gz
+
+/docker/.env
+/docker/secrets/*
+!/docker/secrets/.gitkeep
