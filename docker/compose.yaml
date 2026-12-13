@@ -1,0 +1,98 @@
+name: sir-inference-local
+
+services:
+  postgres:
+    image: postgres:16-bookworm
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD:?Run docker/setup-local.sh first}
+      POSTGRES_DB: postgres
+      SIR_COORD_DB_PASSWORD: ${SIR_COORD_DB_PASSWORD:?Run docker/setup-local.sh first}
+      LITELLM_DB_PASSWORD: ${LITELLM_DB_PASSWORD:?Run docker/setup-local.sh first}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./postgres-init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d postgres"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks: [sir]
+
+  coordinateur:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.coordinateur
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      SIR_COORD_MASTER_KEY: ${SIR_COORD_MASTER_KEY:?Run docker/setup-local.sh first}
+      SIR_COORD_ENROLL_TOKEN: ${SIR_COORD_ENROLL_TOKEN:?Run docker/setup-local.sh first}
+      SIR_COORD_DATABASE_URL: postgresql://sir_coord:${SIR_COORD_DB_PASSWORD}@postgres:5432/sir_coord
+      SIR_COORD_CATALOGUE_PATH: /app/catalogue.yaml
+      SIR_COORD_BESOINS_PATH: /app/besoins.yaml
+      SIR_COORD_LITELLM_URL: http://127.0.0.1:4000
+      SIR_COORD_TUNNEL_HOST: 127.0.0.1
+      SIR_COORD_TUNNEL_PORTS: 20001-20050
+      SIR_COORD_HOST: 0.0.0.0
+      SIR_COORD_PORT: 8000
+      LITELLM_MASTER_KEY: ${SIR_COORD_MASTER_KEY}
+      DATABASE_URL: postgresql://litellm:${LITELLM_DB_PASSWORD}@postgres:5432/litellm
+    ports:
+      - "127.0.0.1:4000:4000"
+      - "127.0.0.1:8000:8000"
+      - "127.0.0.1:2222:22"
+    volumes:
+      - ./secrets/agent_authorized_keys:/run/secrets/agent_authorized_keys:ro
+      - ssh-host-keys:/var/lib/ssh-host-keys
+      - coordinator-data:/var/lib/litellm
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8000/docs >/dev/null && curl -fsS -H \"Authorization: Bearer $${SIR_COORD_MASTER_KEY}\" http://127.0.0.1:4000/health/liveliness >/dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+    networks: [sir]
+
+  daemon:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.daemon
+    restart: unless-stopped
+    depends_on:
+      coordinateur:
+        condition: service_healthy
+    env_file:
+      - ../daemon/.env
+    environment:
+      SIR_SSH_KEY: /run/secrets/agent_key
+      SIR_AGENT_CONFIG: /var/lib/sir-agent/agent.json
+    volumes:
+      - ollama-models:/root/.ollama
+      - agent-identity:/var/lib/sir-agent
+      - agent-ssh:/root/.ssh
+      - ./secrets/agent_key:/run/secrets/agent_key:ro
+      - ./secrets/agent_key.pub:/run/secrets/agent_key.pub:ro
+    gpus: all
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:11434/api/version >/dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
+    networks: [sir]
+
+networks:
+  sir:
+    driver: bridge
+
+volumes:
+  postgres-data:
+  ollama-models:
+  agent-identity:
+  agent-ssh:
+  ssh-host-keys:
+  coordinator-data:

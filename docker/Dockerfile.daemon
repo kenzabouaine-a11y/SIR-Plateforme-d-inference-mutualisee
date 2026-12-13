@@ -1,0 +1,16 @@
+FROM ollama/ollama:latest
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    OLLAMA_HOST=127.0.0.1:11434
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      python3 openssh-client curl ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+COPY daemon/sir_daemon /app/sir_daemon
+COPY docker/daemon-entrypoint.sh /usr/local/bin/daemon-entrypoint
+RUN chmod 0755 /usr/local/bin/daemon-entrypoint
+
+ENTRYPOINT ["/usr/local/bin/daemon-entrypoint"]

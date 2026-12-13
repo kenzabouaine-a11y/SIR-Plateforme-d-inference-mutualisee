@@ -1,2 +1,5 @@
 opencode.json
 recap.md
+# Local Docker orchestration secrets and private SSH keys
+docker/.env
+docker/secrets/

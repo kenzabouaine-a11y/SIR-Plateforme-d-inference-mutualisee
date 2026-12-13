@@ -1,0 +1,35 @@
+FROM python:3.12-slim-bookworm
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    LITELLM_HOST=0.0.0.0 \
+    LITELLM_PORT=4000
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      openssh-server curl ca-certificates postgresql-client libatomic1 nodejs openssl \
+    && rm -rf /var/lib/apt/lists/* \
+    && mkdir -p /var/run/sshd /var/lib/ssh-host-keys
+
+WORKDIR /app
+COPY coordinateur/requirements.txt /app/requirements.txt
+RUN pip install --no-cache-dir -r requirements.txt \
+    && pip install --no-cache-dir 'litellm[proxy]>=1.60,<2' 'litellm[extra_proxy]>=1.60,<2' websockets \
+    && PRISMA_USE_GLOBAL_NODE=true DATABASE_URL=postgresql://build:build@localhost/build \
+       python -m prisma generate \
+       --schema=/usr/local/lib/python3.12/site-packages/litellm/proxy/schema.prisma
+
+COPY coordinateur/sir_coord /app/sir_coord
+COPY coordinateur/catalogue.yaml coordinateur/besoins.yaml /app/
+COPY docker/coordinateur-entrypoint.sh /usr/local/bin/coordinateur-entrypoint
+COPY docker/sshd_config /etc/ssh/sshd_config
+COPY docker/litellm_config.yaml /app/litellm_config.yaml
+RUN chmod 0755 /usr/local/bin/coordinateur-entrypoint \
+    && chmod 0644 /etc/ssh/sshd_config \
+    && chmod 0644 /app/litellm_config.yaml \
+    && useradd --create-home --shell /bin/sh sir-tunnel \
+    && usermod --password "$(openssl passwd -6 "$(openssl rand -hex 32)")" sir-tunnel \
+    && mkdir -p /home/sir-tunnel/.ssh \
+    && chown -R sir-tunnel:sir-tunnel /home/sir-tunnel
+
+EXPOSE 22 4000 8000
+ENTRYPOINT ["/usr/local/bin/coordinateur-entrypoint"]

@@ -1,0 +1,11 @@
+**/__pycache__
+**/*.py[cod]
+.git
+.gitignore
+.env
+**/.env
+**/.venv
+**/venv
+**/secrets
+**/sir-preset.json
+!.env.example
